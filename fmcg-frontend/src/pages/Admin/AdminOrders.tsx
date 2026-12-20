@@ -4,10 +4,10 @@ import {
   ShoppingCart, RefreshCw, CheckCircle, Search,
   Package, Eye, Edit2, Clock, X,
   User, Globe, Lock, AlertTriangle, List, CalendarDays,
-  ArrowLeft, RotateCcw,
+  ArrowLeft, RotateCcw, UserPlus, Phone,
 } from 'lucide-react';
 import { ordersApi, routesApi, settlementApi } from '../../api/services';
-import type { OrderDto, RouteDto, OrderDetailDto, CustomerOrderHistoryDto } from '../../types';
+import type { OrderDto, RouteDto, OrderDetailDto, CustomerOrderHistoryDto,LateOrderCustomerDto } from '../../types';
 import { OrderStatus, ORDER_STATUS_LABELS, fmt, fmtDate } from '../../types';
 import { PageLoader, Spinner, Alert, Badge, EmptyState } from '../../components/ui';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -147,6 +147,13 @@ export function AdminOrders() {
   // ── Reopen Route state ──────────────────────────────────────────────────────
   const [reopeningRouteId, setReopeningRouteId] = useState<string | null>(null);
   const [reopening,        setReopening]        = useState(false);
+  
+  // ── NEW: "Add customer" to a closed route day (no reopen) ──
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [lateCustomers,   setLateCustomers]   = useState<LateOrderCustomerDto[]>([]);
+  const [loadingLate,     setLoadingLate]     = useState(false);
+  const [lateError,       setLateError]       = useState('');
+  const [lateSearch,      setLateSearch]      = useState('');
 
   // ─── BANNER TOAST STATE ────────────────────────────────────────────────────
   const [bannerToast, setBannerToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -309,6 +316,48 @@ export function AdminOrders() {
       setReopening(false);
     }
   }
+  // ─── NEW: open the "Add customer" picker for the closed day ───
+  async function openAddCustomer() {
+    setShowAddCustomer(true);
+    setLateSearch(''); setLateError(''); setLateCustomers([]);
+    setLoadingLate(true);
+    try {
+      const list = await ordersApi.getLateOrderCustomers(routeFilter, dateFilter || today);
+      setLateCustomers(list ?? []);
+    } catch (err: unknown) {
+      setLateError(err instanceof Error ? err.message : 'Failed to load customers');
+    } finally {
+      setLoadingLate(false);
+    }
+  }
+
+  // Picking a shop opens the order screen (AdminOrderEdit in "late order" mode).
+  function pickLateCustomer(c: LateOrderCustomerDto) {
+    setShowAddCustomer(false);
+    navigate('/admin/orders/late/new', {
+      state: {
+        lateOrder: {
+          routeId: routeFilter,
+          routeName: selectedRouteName,
+          date: dateFilter || today,
+          customerId: c.customerId,
+          customerName: c.customerName,
+        },
+        dateFilter,
+        returnRouteFilter: routeFilter,
+      },
+    });
+  }
+
+  const filteredLateCustomers = lateCustomers.filter(c => {
+    if (!lateSearch) return true;
+    const q = lateSearch.toLowerCase();
+    return (
+      c.customerName?.toLowerCase().includes(q) ||
+      (c.address ?? '').toLowerCase().includes(q) ||
+      (c.phoneNumber ?? '').includes(q)
+    );
+  });
 
   async function loadPreviousOrders(customerId: string, orderId: string) {
     if (previousOrders[orderId]) { setExpandedOrder(expandedOrder === orderId ? null : orderId); return; }
@@ -523,6 +572,29 @@ export function AdminOrders() {
                       ? new Date(closureStatus.closedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
                       : ''}
                   </span>
+                                    {/* ── NEW: add a late order to this closed day, no reopen ── */}
+                  <button
+                    onClick={openAddCustomer}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 18px',
+                      borderRadius: 10,
+                      border: `1px solid ${D.accent}`,
+                      background: 'rgba(234,88,12,0.12)',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: D.accent,
+                      fontFamily: 'inherit',
+                      transition: 'all 0.15s',
+                      alignSelf: 'center',
+                    }}
+                  >
+                    <UserPlus size={15} />
+                    Add Customer
+                  </button>
                   <button
                     onClick={() => { setReopeningRouteId(routeFilter); setCloseDayError(''); }}
                     style={{
@@ -762,6 +834,19 @@ export function AdminOrders() {
                                     border: `1px solid ${D.border}`,
                                   }}>
                                     <Lock size={9} /> Locked
+                                  </span>
+                                )}
+                                {/* ── NEW: order added by admin after the day was closed ── */}
+                                {order.addedAfterClosure && (
+                                  <span style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: 3,
+                                    padding: '2px 8px', borderRadius: 12,
+                                    fontSize: 9, fontWeight: 700,
+                                    background: 'rgba(234,88,12,0.12)',
+                                    color: D.accent,
+                                    border: `1px solid ${D.accent}55`,
+                                  }}>
+                                    <UserPlus size={9} /> Added after closure
                                   </span>
                                 )}
 
@@ -1224,7 +1309,95 @@ export function AdminOrders() {
           </div>
         </div>
       )}
+      {/* ── NEW: Add customer picker (closed day) ── */}
+      {showAddCustomer && (
+        <div
+          onClick={() => setShowAddCustomer(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.70)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ background: D.surface, borderRadius: 14, width: '100%', maxWidth: 480, maxHeight: '85vh', display: 'flex', flexDirection: 'column', border: `1px solid ${D.border}`, boxShadow: `0 20px 60px rgba(0,0,0,0.5)` }}
+          >
+            <div style={{ padding: '16px 18px 12px', borderBottom: `1px solid ${D.border}`, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 8, background: D.accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <UserPlus size={16} color="#fff" />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 900, color: D.text, margin: 0 }}>
+                  Add customer to {new Date(dateFilter || today).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </h3>
+                <p style={{ fontSize: 12, color: D.muted, margin: '2px 0 0' }}>
+                  {selectedRouteName} · {loadingLate ? 'loading…' : `${lateCustomers.length} customer${lateCustomers.length !== 1 ? 's' : ''} without an order that day`}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowAddCustomer(false)}
+                style={{ background: 'none', border: 'none', color: D.sub, cursor: 'pointer', padding: 4, display: 'flex' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
 
+            <div style={{ padding: '10px 18px', position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 30, top: '50%', transform: 'translateY(-50%)', color: D.sub }} />
+              <input
+                autoFocus
+                style={{ ...selectStyle, paddingLeft: 32, width: '100%', boxSizing: 'border-box' }}
+                value={lateSearch}
+                onChange={e => setLateSearch(e.target.value)}
+                placeholder="Search name, area or phone"
+              />
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1 }}>
+              {loadingLate ? (
+                <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}><Spinner /></div>
+              ) : lateError ? (
+                <div style={{ margin: '0 18px 16px', padding: '12px 14px', borderRadius: 10, background: 'rgba(239,68,68,0.12)', border: `1px solid ${D.red}66`, color: D.text, fontSize: 13, display: 'flex', gap: 8 }}>
+                  <AlertTriangle size={16} color={D.red} style={{ flexShrink: 0 }} /> {lateError}
+                </div>
+              ) : filteredLateCustomers.length === 0 ? (
+                <div style={{ padding: '16px 18px', fontSize: 13, color: D.muted }}>
+                  {lateSearch ? 'No customer matches that search.' : 'Every customer on this route already has an order that day.'}
+                </div>
+              ) : (
+                filteredLateCustomers.map(c => (
+                  <button
+                    key={c.customerId}
+                    onClick={() => pickLateCustomer(c)}
+                    style={{
+                      width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                      padding: '10px 18px', background: 'transparent', border: 'none',
+                      borderTop: `1px solid ${D.border}`, cursor: 'pointer', textAlign: 'left',
+                      fontFamily: 'inherit',
+                    }}
+                    onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = D.surface2; }}
+                    onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+                  >
+                    <span style={{ width: 26, height: 26, borderRadius: '50%', background: D.bg, border: `1px solid ${D.border}`, color: D.muted, fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      {c.sequenceOrder}
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: D.text }}>{c.customerName}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: D.sub, marginTop: 2, flexWrap: 'wrap' }}>
+                        {c.phoneNumber && <><Phone size={10} /> {c.phoneNumber} ·</>}
+                        Last order: {c.lastOrderDate ? fmtDate(c.lastOrderDate) : 'Never'}
+                      </span>
+                    </span>
+                    <span style={{ color: D.sub, fontSize: 16 }}>›</span>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div style={{ padding: '10px 18px', borderTop: `1px solid ${D.border}`, fontSize: 11, color: D.sub }}>
+              Customers who already have an order that day aren't listed. The order is saved to this day and locked — the route stays closed.
+            </div>
+          </div>
+        </div>
+      )}
+      
       {/* ── Reopen Route confirmation modal ── */}
       {reopeningRouteId && (
         <div

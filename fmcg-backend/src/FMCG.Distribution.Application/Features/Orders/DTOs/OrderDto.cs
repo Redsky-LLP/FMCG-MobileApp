@@ -32,4 +32,5 @@ public class OrderDto
     // edited anymore," checked server-side on every update and read by the
     // frontend to grey out the edit form before the user even tries.
     public bool IsLocked { get; set; }
+    public bool AddedAfterClosure { get; set; }
 }

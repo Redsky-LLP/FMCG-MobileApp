@@ -32,6 +32,10 @@ import type {
   EnhancedProductUnitDto,
   // ── NEW: Reopen Route Result ──
   ReopenRouteResultDto,
+    // ── NEW: Add customer to a closed route day ──
+  LateOrderCustomerDto, CreateLateOrderCommand,
+  // ── NEW: live location tracking ──
+  LocationRunDto, LocationTrackDto,
 } from '../types/index';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -367,8 +371,31 @@ export const ordersApi = {
 
   close: (id: number | string) => post<OrderDetailDto>(`/api/v1/orders/${id}/close`),
   delete: (id: number | string) => del<boolean>(`/api/v1/orders/${id}`),
-};
 
+  /** Admin: customers with no order on a CLOSED route day ("Add customer" picker) */
+  getLateOrderCustomers: (routeId: string, date: string) =>
+    get<LateOrderCustomerDto[]>('/api/v1/orders/admin/late-order/customers', { routeId, date }),
+
+  /** Admin: add an order to a CLOSED route day without reopening it */
+  createLateOrder: (cmd: CreateLateOrderCommand) =>
+    post<OrderDetailDto>('/api/v1/orders/admin/late-order', cmd),
+};
+// ── NEW: Live location tracking ──
+export const locationApi = {
+  /** Salesman phone → server. Saved only while a route run is in progress. */
+  ping: (body: {
+    locationOff: boolean;
+    points: { latitude: number; longitude: number; accuracy?: number; recordedAt: string }[];
+  }) => post<{ tracking: boolean }>('/api/v1/location/ping', body),
+
+  /** Admin: route runs for a date (yyyy-MM-dd) with last position */
+  getDay: (date: string) =>
+    get<LocationRunDto[]>('/api/v1/location/day', { date }),
+
+  /** Admin: one run's path + where orders were taken */
+  getTrack: (executionId: string, date: string) =>
+    get<LocationTrackDto>('/api/v1/location/track', { executionId, date }),
+};
 // ── Settlement ────────────────────────────────────────────────────────────────
 export const settlementApi = {
   getSummary: (routeId?: string, asOfDate?: string) =>

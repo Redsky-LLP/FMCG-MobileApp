@@ -52,6 +52,10 @@ import { PriceVarianceBadge } from './types';
 import { PreviousOrdersModal } from './components/PreviousOrdersModal';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { MOBILE_NAV_HEIGHT } from '../../../components/layout/MobileLayout';
+// NEW: location must be on for the salesman to save an order
+import { useAuthStore } from '../../../store/authStore';
+import { locationTracker } from '../../../services/locationTracker';
+import { LocationBanner } from '../../../components/salesman/LocationBanner';
 
 // ── Dark theme tokens ─────────────────────────────────────────────────────────
 const D = {
@@ -76,6 +80,10 @@ export default function OrderEntry() {
   const isMobile = useIsMobile();
 
   const executionContext = location.state as { executionId?: string; customerVisitId?: string } | null;
+  
+  // NEW: only the salesman needs location to save orders (admin is not blocked)
+  const isSalesman = useAuthStore(s => s.user?.role) === 'Salesman';
+  useEffect(() => { if (isSalesman) locationTracker.start(); }, [isSalesman]);
 
   const [customer,           setCustomer]           = useState<any>(null);
   const [allProducts,        setAllProducts]        = useState<any[]>([]);
@@ -335,9 +343,12 @@ export default function OrderEntry() {
       unitId: l.product.productUnitId,
       sellingPrice: getEffectivePrice(l.product.id, l.sellingPrice)
     })),
-    executionId:     executionContext?.executionId,
+        executionId:     executionContext?.executionId,
     customerVisitId: executionContext?.customerVisitId,
     ...(remarks ? { remarks } : {}),
+    // NEW: where the salesman is now (saved on the order's first save)
+    latitude:        locationTracker.getLastFix()?.latitude,
+    longitude:       locationTracker.getLastFix()?.longitude,
   });
 
   // ── FIX: the actual network call, with no state side-effects other than
@@ -381,6 +392,8 @@ export default function OrderEntry() {
   // another save in flight. ──
   const performAutosave = async () => {
     if (!canEdit || saving) return;
+    // NEW: no autosave without a location (salesman) — manual Save shows why
+    if (isSalesman && !locationTracker.hasFreshFix()) return;
     if (lines.length === 0 && !remarks.trim()) return;
 
     const incomplete = lines.some(l =>
@@ -474,6 +487,15 @@ export default function OrderEntry() {
       return;
     }
 
+        // NEW: location must be on for the salesman to save an order
+    if (isSalesman) {
+      const fix = await locationTracker.ensureFix();
+      if (!fix) {
+        setError('Turn on location (GPS) to save this order. Location is required for taking orders.');
+        scrollEverythingToTop();
+        return;
+      }
+    }
     setSaving(true);
     setError('');
     setSuccessMsg('');
@@ -626,7 +648,8 @@ export default function OrderEntry() {
           ? 'calc(130px + env(safe-area-inset-bottom, 0px) + ' + MOBILE_NAV_HEIGHT + 'px)'
           : '130px',
       }}>
-
+        {/* NEW: location on/off warning (salesman only) */}
+        {isSalesman && <LocationBanner />}
         {error && (
           <div style={{ marginBottom: 10, padding: '10px 14px', background: 'rgba(220,38,38,0.12)', border: '1px solid rgba(220,38,38,0.30)', borderRadius: 10, color: '#fca5a5', fontSize: 13, display: 'flex', justifyContent: 'space-between' }}>
             <span>{error}</span>

@@ -62,6 +62,8 @@ const AdminOrders     = lazy(() => import('./pages/Admin/AdminOrders').then(m =>
 const AdminOrderEdit = lazy(() => import('./pages/Admin/AdminOrderEdit').then(m => ({ default: m.AdminOrderEdit })));
 const AdminSettlement = lazy(() => import('./pages/Admin/AdminSettlement').then(m => ({ default: m.AdminSettlement })));
 const AdminReports    = lazy(() => import('./pages/Admin/AdminReports').then(m => ({ default: m.AdminReports })));
+// NEW: live salesman tracking
+const AdminTracking   = lazy(() => import('./pages/Admin/AdminTracking').then(m => ({ default: m.AdminTracking })));
 const AdminAnalytics  = lazy(() => import('./pages/Admin/AdminAnalytics').then(m => ({ default: m.AdminAnalytics })));
 const AdminIncentives = lazy(() => import('./pages/Admin/AdminIncentives').then(m => ({ default: m.AdminIncentives })));
 const AdminUsers      = lazy(() => import('./pages/Admin/AdminUsers').then(m => ({ default: m.AdminUsers })));
@@ -313,8 +315,11 @@ export default function App() {
               <Route path="products"   element={<AdminProducts />} />
               <Route path="orders"     element={<AdminOrders />} />
               <Route path="orders/:orderId/edit" element={<AdminOrderEdit />} />
+                            {/* NEW: add a customer's order to a closed route day (no reopen) */}
+              <Route path="orders/late/new" element={<AdminOrderEdit />} />
               <Route path="settlement" element={<AdminSettlement />} />
               <Route path="reports"    element={<AdminReports />} />
+              <Route path="tracking"   element={<AdminTracking />} />
               <Route path="analytics"  element={<AdminAnalytics />} />
               <Route path="incentives" element={<AdminIncentives />} />
               <Route path="users"        element={<AdminUsers />} />

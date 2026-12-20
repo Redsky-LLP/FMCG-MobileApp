@@ -26,6 +26,7 @@ public interface IApplicationDbContext
     DbSet<RouteExecution> RouteExecutions { get; }
     DbSet<RouteAssignment> RouteAssignments { get; }
     DbSet<CustomerVisit> CustomerVisits { get; }
+    DbSet<SalesmanLocation> SalesmanLocations { get; }   // NEW: live tracking
     DbSet<UserSession> UserSessions { get; }
     // ── NEW: SizeGroup ──
     DbSet<SizeGroup> SizeGroups { get; }

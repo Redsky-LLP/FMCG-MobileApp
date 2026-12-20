@@ -499,6 +499,9 @@ export interface OrderDto {
   approvedAt?:    string;
   isLocked?:      boolean;
   closedAt?:      string;
+   createdAt?:     string;
+  /** NEW: admin added this order after the route day was closed */
+  addedAfterClosure?: boolean;
 }
 
 export interface OrderDetailDto extends OrderDto {
@@ -526,6 +529,64 @@ export interface CreateOrderCommand {
   executionId?:    string;
   customerVisitId?: string;
   remarks?:        string;
+    /** NEW: where the salesman was when he saved the order */
+  latitude?:       number;
+  longitude?:      number;
+}
+
+// ── NEW: live location tracking ──
+export interface LocationRunDto {
+  executionId:    string;
+  salesmanId:     string;
+  salesmanName:   string;
+  routeId:        string;
+  routeName:      string;
+  inProgress:     boolean;
+  startedAt?:     string | null;
+  completedAt?:   string | null;
+  ordersCount:    number;
+  lastUpdateAt?:  string | null;
+  locationOff:    boolean;
+  lastLatitude?:  number | null;
+  lastLongitude?: number | null;
+  lastFixAt?:     string | null;
+}
+
+export interface LocationTrackDto {
+  executionId: string;
+  points: { latitude: number; longitude: number; recordedAt: string }[];
+  orders: {
+    orderId:      string;
+    customerName: string;
+    takenAt:      string;
+    totalAmount:  number;
+    latitude:     number;
+    longitude:    number;
+  }[];
+}
+
+// ── NEW: "Add customer" to a closed route day ──
+export interface LateOrderCustomerDto {
+  customerId:             string;
+  customerName:           string;
+  customerNameMalayalam?: string;
+  phoneNumber?:           string;
+  address?:               string;
+  sequenceOrder:          number;
+  lastOrderDate?:         string | null;
+}
+
+export interface CreateLateOrderCommand {
+  routeId:     string;
+  closureDate: string;            // yyyy-MM-dd — the closed day
+  customerId:  string;
+  remarks?:    string;
+  items: {
+    productId:    string;
+    quantity:     number;
+    unitId?:      string;
+    sellingPrice: number;
+  }[];
 }
 
 export interface CustomerOrderHistoryDto {

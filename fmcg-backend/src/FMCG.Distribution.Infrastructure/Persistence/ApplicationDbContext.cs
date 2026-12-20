@@ -31,6 +31,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ProductIncentive> ProductIncentives { get; set; }
     public DbSet<RouteExecution> RouteExecutions { get; set; }
     public DbSet<CustomerVisit> CustomerVisits { get; set; }
+    public DbSet<SalesmanLocation> SalesmanLocations { get; set; }   // NEW: live tracking
     public DbSet<UserSession> UserSessions { get; set; }
     public DbSet<RouteAssignment> RouteAssignments => Set<RouteAssignment>();
     // ── NEW: SizeGroup ──
@@ -40,6 +41,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     {
         base.OnModelCreating(modelBuilder);
 
+        // NEW: salesman location points (live tracking)
+        modelBuilder.Entity<SalesmanLocation>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.RouteExecutionId, e.RecordedAt });
+            entity.HasIndex(e => new { e.SalesmanId, e.RecordedAt });
+        });
         // User configuration
         modelBuilder.Entity<User>(entity =>
         {

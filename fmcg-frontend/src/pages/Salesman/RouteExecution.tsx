@@ -19,7 +19,9 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 // bug already fixed once in OrderEntry.tsx. Importing the real value here too. ──
 import { MOBILE_NAV_HEIGHT } from '../../components/layout/MobileLayout';
 import { useAuthStore } from '../../store/authStore';
-
+// NEW: live location tracking during the route
+import { locationTracker } from '../../services/locationTracker';
+import { LocationBanner } from '../../components/salesman/LocationBanner';
 // ── Dark theme tokens ─────────────────────────────────────────────────────────
 const D = {
   bg:       '#0f172a',
@@ -87,6 +89,11 @@ export default function RouteExecution() {
       }
 
       setExecution(exec);
+      
+      // NEW: route in progress → start sending location (salesman only)
+      if (exec?.hasActiveExecution && user?.role === 'Salesman') {
+        locationTracker.start();
+      }
       
       if (exec?.customers) {
         const sorted = [...exec.customers].sort((a, b) => a.sequenceOrder - b.sequenceOrder);
@@ -565,7 +572,9 @@ export default function RouteExecution() {
           </div>
         </div>
 
-        <div style={{ padding: '0 10px 4px' }}>
+               <div style={{ padding: '0 10px 4px' }}>
+          {/* NEW: location on/off warning (salesman only) */}
+          {user?.role === 'Salesman' && <LocationBanner />}
           <div style={{ height: 3, background: D.border, borderRadius: 1, overflow: 'hidden' }}>
             <div style={{ width: `${progress}%`, height: '100%', background: allDone ? D.green : D.accent }} />
           </div>

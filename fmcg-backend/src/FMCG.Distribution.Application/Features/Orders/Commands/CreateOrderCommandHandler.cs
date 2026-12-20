@@ -188,6 +188,8 @@ public class CreateOrderCommandHandler(IApplicationDbContext context)
             Items = orderItems,
             CustomerVisitId = request.CustomerVisitId,
             TakenByAdmin = customer.OrderTakenByAdmin,
+            Latitude = request.Latitude,     // NEW: live tracking ₹ pin
+            Longitude = request.Longitude,
         };
 
         await context.Orders.AddAsync(order, cancellationToken);

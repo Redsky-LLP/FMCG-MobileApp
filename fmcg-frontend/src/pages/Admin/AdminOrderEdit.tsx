@@ -6,13 +6,17 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   Search, Trash2, ShoppingCart, Save,
   ChevronDown, ChevronUp, AlertTriangle, ArrowLeft, Package, X, Edit2,
-  Trash, Plus
+  Trash, Plus,History
 } from 'lucide-react';
 import { ordersApi, productsApi, customersApi } from '../../api/services';
 import {
   CustomerDto, OrderDetailDto, ProductDto,
   OrderStatus, fmtNum, CreateOrderItemDto
 } from '../../types';
+import type { CustomerOrderHistoryDto } from '../../types';
+// NEW: same "previous orders" popup the salesman's order screen uses
+import { PreviousOrdersModal } from '../Salesman/OrderEntry/components/PreviousOrdersModal';
+
 import { Spinner, ConfirmModal, Alert } from '../../components/ui';
 import { useAuthStore } from '../../store/authStore';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -325,7 +329,18 @@ export function AdminOrderEdit() {
   // location.state at all, so returning to Orders always reset the calendar
   // to today and the route filter to "all", regardless of what was actually
   // selected before clicking Edit.
-  const incomingState = (location.state as { dateFilter?: string; returnRouteFilter?: string } | null) ?? null;
+    const incomingState = (location.state as {
+    dateFilter?: string;
+    returnRouteFilter?: string;
+    // NEW: set by AdminOrders' "Add customer" picker — this page then CREATES
+    // a late order for a closed route day instead of editing an existing one.
+    lateOrder?: { routeId: string; routeName?: string; date: string; customerId: string; customerName?: string };
+  } | null) ?? null;
+  const lateOrder = incomingState?.lateOrder;
+  const isLateNew = !orderId && !!lateOrder;
+  const lateDateLabel = lateOrder
+    ? new Date(lateOrder.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+    : '';
   function goBackToOrders() {
     navigate('/admin/orders', {
       state: { dateFilter: incomingState?.dateFilter, routeFilter: incomingState?.returnRouteFilter },
@@ -372,12 +387,30 @@ export function AdminOrderEdit() {
   // Text typed in each Price box. Kept as text so a trailing "." (e.g. "301.") is not
   // lost while typing; the numeric value is still saved to line.sellingPrice.
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
-  
+    // NEW: previous orders for the late-order screen (same as salesman "Prev")
+  const [previousOrders, setPreviousOrders] = useState<CustomerOrderHistoryDto[]>([]);
+  const [showPreviousModal, setShowPreviousModal] = useState(false);
   // ── FIX: Use local state for input values, not temp state ──
   // We directly use line.qty and line.sellingPrice as the source of truth
   // and update them immediately on input change.
 
-  useEffect(() => {
+   useEffect(() => {
+    // NEW: late-order mode — load only products and the customer.
+    if (isLateNew && lateOrder) {
+      Promise.all([
+        productsApi.list(),
+        customersApi.getById(lateOrder.customerId).catch(() => null),
+        ordersApi.getCustomerHistory(lateOrder.customerId, 10).catch(() => []),
+      ]).then(([p, c, history]) => {
+        setProducts(p);
+        if (c) setCustomer(c);
+        setPreviousOrders(history ?? []);
+      }).catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load products');
+      }).finally(() => setLoading(false));
+      return;
+    }
+
     if (!orderId) {
       setError('Invalid order ID');
       setLoading(false);
@@ -513,13 +546,41 @@ export function AdminOrderEdit() {
       return l;
     }));
   };
-
+  // NEW: fill the late order from one of the customer's previous orders
+  const copyFromPrevious = (prev: CustomerOrderHistoryDto) => {
+    const mapped: LineItem[] = prev.items.map(item => {
+      const prod = products.find(pp => String(pp.id) === String(item.productId));
+      if (!prod) return null;
+      return {
+        product: prod,
+        productId: String(prod.id),
+        qty: item.quantity,
+        sellingPrice: item.sellingPrice || prod.basePrice,
+        unit: prod.productUnitName ?? 'Unit',
+        isNew: true,
+      };
+    }).filter(Boolean) as LineItem[];
+    setLines(mapped);
+    if (prev.remarks) setRemarks(prev.remarks);
+    setShowPreviousModal(false);
+    setSuccessMsg('Previous order loaded. Check it and tap Save & Lock.');
+    setTimeout(() => setSuccessMsg(''), 3000);
+  };
   const removeItem = (productId: string) => {
     setLines(prev => prev.filter(l => l.productId !== productId));
   };
 
   const totalItems = lines.reduce((s, l) => s + l.qty, 0);
 
+  // ── NEW: bag count — same rule as the backend:
+  // 50 kg size group = 1 bag, 30 kg / 26 kg = ½ bag, anything else = 0. ──
+  const bagsFor = (sizeGroupName?: string): number => {
+    if (!sizeGroupName) return 0;
+    if (/\b50\s*kg\b/i.test(sizeGroupName)) return 1;
+    if (/\b(30|26)\s*kg\b/i.test(sizeGroupName)) return 0.5;
+    return 0;
+  };
+  const totalBags = lines.reduce((s, l) => s + bagsFor(l.product.sizeGroupName) * l.qty, 0);
   const buildPayload = () => {
     const currentUser = user;
     return {
@@ -540,7 +601,55 @@ export function AdminOrderEdit() {
     };
   };
 
+   // ── NEW: save a late order onto the closed day (already Closed + Locked) ──
+  const handleSaveLate = async () => {
+    if (!lateOrder) return;
+    setError('');
+    setSuccessMsg('');
+
+    if (lines.length === 0 && !remarks.trim()) {
+      setError('Add at least one product or a retail remark.');
+      scrollToTopForToast();
+      return;
+    }
+    // Same ±10% rule the backend enforces.
+    const outOfRange = lines.filter(l => {
+      const base = l.product.basePrice;
+      return base > 0 && (l.sellingPrice < base * 0.9 || l.sellingPrice > base * 1.1);
+    });
+    if (outOfRange.length > 0) {
+      setError(`Price is outside ±10% of base price for: ${outOfRange.map(l => l.product.nameEnglish).join(', ')}`);
+      scrollToTopForToast();
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await ordersApi.createLateOrder({
+        routeId: lateOrder.routeId,
+        closureDate: lateOrder.date,
+        customerId: lateOrder.customerId,
+        remarks: remarks || undefined,
+        items: lines.map(l => ({
+          productId: l.productId,
+          quantity: l.qty,
+          unitId: l.product.productUnitId,
+          sellingPrice: l.sellingPrice,
+        })),
+      });
+      setSuccessMsg(`Order added to ${lateDateLabel} and locked.`);
+      scrollToTopForToast();
+      setTimeout(() => goBackToOrders(), 1500);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Save failed');
+      scrollToTopForToast();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
+    if (isLateNew) return handleSaveLate();
     setSaving(true);
     setError('');
     setSuccessMsg('');
@@ -588,7 +697,7 @@ export function AdminOrderEdit() {
     </div>
   );
 
-  if (!order) {
+  if (!order  && !isLateNew) {
     return (
       <div style={{ minHeight: '100vh', background: D.bg, padding: '24px' }}>
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.30)', borderRadius: 12, padding: '16px', color: '#fca5a5', marginBottom: 16 }}>
@@ -601,7 +710,7 @@ export function AdminOrderEdit() {
     );
   }
 
-  const orderStatus = order.status;
+   const orderStatus = order?.status ?? OrderStatus.Draft;
   // FIX: admin can now edit past the daily-closure lock too (matches the
   // backend permission update) — this page is admin-only (routed under
   // /admin), so there's no separate role check needed here. The fallback
@@ -609,13 +718,13 @@ export function AdminOrderEdit() {
   // this component is ever reused somewhere non-admin can reach, but under
   // normal use it's now unreachable.
   const canEdit = true;
-  const isDraft = orderStatus === OrderStatus.Draft;
+    const isDraft = !isLateNew && orderStatus === OrderStatus.Draft;
 
   if (!canEdit) {
     return (
       <div style={{ minHeight: '100vh', background: D.bg, padding: '24px' }}>
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.30)', borderRadius: 12, padding: '16px', color: '#fca5a5', marginBottom: 16 }}>
-          {order.isLocked
+                    {order?.isLocked
             ? "This order is locked — admin has closed the day. It can no longer be edited."
             : `Cannot edit order in '${getStatusLabel(orderStatus)}' status.`}
         </div>
@@ -663,10 +772,12 @@ export function AdminOrderEdit() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <h1 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: D.text, letterSpacing: '-0.02em' }}>
                 <Edit2 size={14} style={{ display: 'inline', marginRight: 6, color: D.accent }} />
-                Edit Order
+                              {isLateNew ? 'Add Late Order' : 'Edit Order'}
               </h1>
               <p style={{ margin: '2px 0 0', fontSize: 12, color: D.sub }}>
-                {customer?.nameEnglish ?? order.customerName} · #{String(order.id).slice(0, 8)}
+                {isLateNew
+                  ? `${customer?.nameEnglish ?? lateOrder?.customerName ?? ''} · ${lateOrder?.routeName ?? ''} · ${lateDateLabel}`
+                  : `${customer?.nameEnglish ?? order?.customerName} · #${String(order?.id).slice(0, 8)}`}
               </p>
             </div>
 
@@ -679,11 +790,45 @@ export function AdminOrderEdit() {
               color: D.accent,
               border: `1px solid ${D.accentGlow}`,
             }}>
-              {getStatusLabel(orderStatus)}
+                           {isLateNew ? 'Late order' : getStatusLabel(orderStatus)}
             </span>
+            {/* NEW: previous orders (late-order screen only) */}
+            {isLateNew && previousOrders.length > 0 && (
+              <button
+                onClick={() => setShowPreviousModal(true)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 4,
+                  padding: '4px 12px', borderRadius: 20,
+                  background: '#312e81', border: '1px solid #4338ca',
+                  color: '#a5b4fc', fontSize: 11, fontWeight: 700,
+                  cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                <History size={12} /> Previous orders
+              </button>
+            )}
           </div>
 
-          {orderStatus !== OrderStatus.Draft && (
+          {/* NEW: late-order explanation */}
+          {isLateNew && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              marginTop: 6,
+              padding: '5px 12px',
+              borderRadius: 8,
+              background: 'rgba(234,88,12,0.10)',
+              border: `1px solid ${D.accentGlow}`,
+              color: D.accent,
+              fontSize: 12,
+              fontWeight: 600,
+            }}>
+              <AlertTriangle size={13} />
+              Saved to {lateDateLabel} and locked straight away. The route stays closed.
+            </div>
+          )}
+
+          {!isLateNew && orderStatus !== OrderStatus.Draft && (
+
             <div style={{
               display: 'flex', alignItems: 'center', gap: 8,
               marginTop: 6,
@@ -1052,7 +1197,8 @@ Sugar - 50 kg`}
         }}>
           {lines.length > 0 && (
             <span style={{ fontSize: 12, color: D.sub }}>
-              {lines.length} product{lines.length > 1 ? 's' : ''} · {totalItems} unit{totalItems > 1 ? 's' : ''}
+                            {lines.length} product{lines.length > 1 ? 's' : ''} · {totalItems} unit{totalItems > 1 ? 's' : ''}
+              {isLateNew && totalBags > 0 && <> · <strong style={{ color: D.text }}>{Number.isInteger(totalBags) ? totalBags : totalBags.toFixed(1)} bag{totalBags !== 1 ? 's' : ''}</strong></>}
             </span>
           )}
 
@@ -1082,11 +1228,23 @@ Sugar - 50 kg`}
             }}
           >
             <Save size={16} />
-            {saving ? 'Saving...' : lines.length === 0 ? 'Clear & Save' : 'Save Changes'}
+            {saving
+              ? 'Saving...'
+              : isLateNew
+                ? 'Save & Lock'
+                : lines.length === 0 ? 'Clear & Save' : 'Save Changes'}
           </button>
         </div>
       </div>
-
+      {/* NEW: previous orders popup (late-order screen) */}
+      {isLateNew && (
+        <PreviousOrdersModal
+          isOpen={showPreviousModal}
+          onClose={() => setShowPreviousModal(false)}
+          previousOrders={previousOrders}
+          onUseOrder={copyFromPrevious}
+        />
+      )}
       {/* ── Delete confirmation ── */}
       <ConfirmModal
         open={!!showDeleteConfirm}

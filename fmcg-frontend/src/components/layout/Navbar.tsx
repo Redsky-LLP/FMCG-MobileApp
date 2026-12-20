@@ -7,7 +7,7 @@ import {
   Package, Route, Users, ShoppingCart, BarChart3, FileText,
   Settings, LogOut, Menu, X, Warehouse, Calculator, Home,
   TrendingUp, Gift, UserCog, CalendarDays, Boxes, ChevronRight,
-  Bell, Search, Clock,
+  Bell, Search, Clock,Navigation,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 
@@ -26,6 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/admin/customers',   label: 'Customers',        icon: Users,        roles: ['Admin', 'SuperAdmin'] },
   { to: '/admin/products',    label: 'Products',         icon: Package,      roles: ['Admin', 'SuperAdmin'] },
   { to: '/admin/orders',      label: 'Orders',           icon: ShoppingCart, roles: ['Admin', 'SuperAdmin'] },
+  { to: '/admin/tracking',    label: 'Live Tracking',    icon: Navigation,   roles: ['Admin', 'SuperAdmin'] },
   { to: '/admin/reports',     label: 'Reports',          icon: FileText,     roles: ['Admin', 'SuperAdmin'] },
   { to: '/admin/users',        label: 'Users',            icon: UserCog,      roles: ['Admin', 'SuperAdmin'] },
   { to: '/admin/session-log',  label: 'Session Log',      icon: Clock,        roles: ['Admin', 'SuperAdmin'] },

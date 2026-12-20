@@ -26,6 +26,13 @@ public class Order : BaseEntity
     public bool ClosedByRouteClosure { get; set; } = false;
     public bool TakenByAdmin { get; set; } = false;
 
+    // NEW: where the salesman was when the order was first saved (live tracking ₹ pin)
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+
+    // NEW: true when admin added this order to an already-closed route day ("Add customer")
+    public bool AddedAfterClosure { get; set; } = false;
+
     // ── Warehouse packing ─────────────────────────────────────────────────────
     public PackingStatus PackingStatus { get; set; } = PackingStatus.Pending;
     public DateTime? PackedAt { get; set; }

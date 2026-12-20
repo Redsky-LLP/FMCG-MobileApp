@@ -62,6 +62,7 @@ public class GetOrdersByRouteQueryHandler(IApplicationDbContext context)
             ClosedAt = o.ClosedAt,
             CreatedAt = o.CreatedAt,
             IsLocked = o.IsLocked,
+            AddedAfterClosure = o.AddedAfterClosure,
             Items = o.Items?.Select(i => new OrderItemDto
             {
                 Id = i.Id,

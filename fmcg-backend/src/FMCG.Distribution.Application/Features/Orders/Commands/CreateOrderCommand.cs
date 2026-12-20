@@ -17,4 +17,6 @@ public class CreateOrderCommand : IRequest<Result<OrderDetailDto>>
     //public Guid? ExecutionId { get; set; }
 
     public Guid? CustomerVisitId { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
 }

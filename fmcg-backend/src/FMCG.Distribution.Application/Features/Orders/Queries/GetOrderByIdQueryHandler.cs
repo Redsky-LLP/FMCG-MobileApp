@@ -95,6 +95,7 @@ public class GetOrderByIdQueryHandler(IApplicationDbContext context)
             CreatedAt = order.CreatedAt,
             Items = itemDtos,
             IsLocked = order.IsLocked,
+            AddedAfterClosure = order.AddedAfterClosure,
         };
 
         return Result<OrderDetailDto>.Success(resultDto);

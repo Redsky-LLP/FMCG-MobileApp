@@ -256,4 +256,35 @@ public class OrdersController(IMediator mediator, IApplicationDbContext context)
 
         return Ok(Result<int>.Success(count));
     }
+
+    // ── GET /api/v1/orders/admin/late-order/customers?routeId=&date= ──
+    // "Add customer" picker: route customers with no order on a closed day.
+    [HttpGet("admin/late-order/customers")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<ActionResult<Result<List<LateOrderCustomerDto>>>> GetLateOrderCustomers(
+        [FromQuery] Guid routeId,
+        [FromQuery] DateTime date)
+    {
+        if (routeId == Guid.Empty)
+            return BadRequest(Result<List<LateOrderCustomerDto>>.Failure("routeId is required."));
+
+        var result = await mediator.Send(new GetLateOrderCustomersQuery { RouteId = routeId, Date = date });
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
+    // ── POST /api/v1/orders/admin/late-order ──
+    // Adds a customer's order to a CLOSED route day without reopening it.
+    [HttpPost("admin/late-order")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    public async Task<ActionResult<Result<OrderDetailDto>>> CreateLateOrder(
+        [FromBody] CreateLateOrderCommand command)
+    {
+        command.AdminUserId = GetCurrentUserId();
+        if (command.AdminUserId == Guid.Empty)
+            return BadRequest(Result<OrderDetailDto>.Failure("User not authenticated."));
+
+        var result = await mediator.Send(command);
+        return result.IsSuccess ? Ok(result) : BadRequest(result);
+    }
+
 }
